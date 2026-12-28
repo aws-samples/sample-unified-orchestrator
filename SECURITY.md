@@ -15,6 +15,45 @@
 - **Secrets**: Externalized to AWS Secrets Manager and referenced by ARN. No secret values are
   committed. Example ARNs use the placeholder account `123456789012`.
 
+## Security Advisories
+
+### GitHub token disclosure to a user-supplied host
+
+**Affected:** `main` up to and including commit `91a87a67` (the repository has no releases).
+**Severity:** High (CVSS 3.1 7.1, `AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:L/A:N`), CWE-522.
+
+Two defects together let any signed-in user, including a `viewer` with no groups, obtain the
+deployment's `GITHUB_TOKEN` (the secret referenced by `github_token_secret_arn`):
+
+1. Routes that write data only required a signed-in user. A viewer could upload an
+   "Application Metadata" note (`POST /api/v1/notes/upload`), which overwrites the `SCM_URLS`
+   of any application, and could then start a risk assessment (`POST /api/v1/ara/risk/assess`).
+2. Before cloning, the risk-assessment path accepted any URL that contained the text
+   `github.com` anywhere, and put the token into the clone URL. A URL such as
+   `https://attacker.example/git/github.com/org/repo.git` therefore sent the token to the
+   attacker's host.
+
+**Fix:**
+
+- Every route that writes data or starts work now requires the `privileged` persona
+  (`require_privileged`). This covers note upload and delete, the PAM sync, and the analysis
+  engine's risk-assessment, ATX, transformation and wave-pattern routes. `POST
+  /api/v1/ara/atx/status` only reads and stays open to viewers.
+- Every clone path validates the repository URL with `validate_repo_url`, which compares the
+  parsed hostname exactly against an allow-list and rejects URLs with credentials or a port.
+- `GITHUB_TOKEN` is only ever sent to `github.com`. It is no longer put in the clone URL (or
+  stored in `.git/config`). It is passed to git through the environment as
+  `http.https://github.com/.extraheader`, which git only sends to `https://github.com/`. Other
+  allow-listed hosts (GitLab, Bitbucket, Azure DevOps) are cloned anonymously.
+- SSH (`git@...`) repository URLs are no longer accepted on the risk-assessment path; use
+  `https://`.
+
+**Operator action:** if your deployment ran an affected version and any user without the
+`privileged` persona could sign in, **rotate the GitHub token** in Secrets Manager (revoke the
+old token in GitHub first), then restart the analysis-engine services so they pick up the new
+value. Also review the `scm_urls` of your applications for hosts other than your expected Git
+providers, and the GitHub audit log for unexpected use of the old token.
+
 ## Production Considerations
 
 The items below were raised in the security review and have been addressed. A small number of

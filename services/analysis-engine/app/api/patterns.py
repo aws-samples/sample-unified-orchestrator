@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query, Path, HTTPException, Response
 from app.models.requests import WavePatternAnalysisRequest, ATXMappingSubmission
 from app.services.pattern_service import PatternService
 from app.dependencies import get_pattern_service
-from app.utils.auth import User, get_current_user
+from app.utils.auth import User, get_current_user, require_privileged
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +104,7 @@ async def get_pattern(
 @router.post("/{pattern_id}/generate-atx", deprecated=True)
 async def generate_atx(
     pattern_id: str = Path(...),
-    user: User = Depends(get_current_user)
+    user: User = Depends(require_privileged)
 ):
     """Generate ATX prompts for a pattern (Sprint 3)."""
     return {'success': False, 'message': 'ATX generation will be implemented in Sprint 3'}
@@ -118,7 +118,7 @@ async def generate_atx(
 async def analyze_wave_patterns(
     wave_id: str = Path(...),
     body: Optional[WavePatternAnalysisRequest] = None,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_privileged),
     pattern_service: PatternService = Depends(get_pattern_service)
 ):
     """Run wave pattern analysis for a specific wave."""
@@ -279,7 +279,7 @@ async def get_wave_pattern_analysis_report(
 async def submit_atx_mappings(
     wave_id: str = Path(...),
     body: ATXMappingSubmission = ...,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_privileged),
     pattern_service: PatternService = Depends(get_pattern_service)
 ):
     """Submit ATX transformation mappings for patterns in a wave."""

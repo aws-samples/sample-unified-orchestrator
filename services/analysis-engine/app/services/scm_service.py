@@ -17,6 +17,7 @@ import json
 import defusedxml.ElementTree as ET
 from typing import Dict, Any, List, Optional
 from pathlib import Path
+from urllib.parse import urlparse
 from datetime import datetime
 
 try:
@@ -85,17 +86,19 @@ class SCMService:
     # -------------------------------------------------------------------------
 
     def _validate_url(self, repository_url: str) -> Dict[str, Any]:
-        """Validate repository URL format and provider."""
-        if not (repository_url.startswith('https://') or repository_url.startswith('git@')):
-            return {"valid": False, "error": "URL must start with 'https://' or 'git@'"}
-        provider = None
-        for p in self.SUPPORTED_PROVIDERS:
-            if p in repository_url:
-                provider = p
-                break
-        if not provider:
-            return {"valid": False, "error": f"Unsupported provider. Supported: {', '.join(self.SUPPORTED_PROVIDERS)}"}
-        return {"valid": True, "provider": provider, "url": repository_url}
+        """Validate the repository URL by exact hostname (https only).
+
+        Uses repo_validation.validate_repo_url, which parses the URL and compares
+        the hostname exactly. A substring match on the provider name let
+        look-alike hosts such as github.com.evil.example through.
+        """
+        from app.utils.repo_validation import validate_repo_url
+        try:
+            clean = validate_repo_url(repository_url, extra_hosts=self.SUPPORTED_PROVIDERS)
+        except ValueError as e:
+            return {"valid": False, "error": str(e)}
+        provider = (urlparse(clean).hostname or "").lower()
+        return {"valid": True, "provider": provider, "url": clean}
 
     def _clone_repository(self, repo_url: str) -> Dict[str, Any]:
         """
@@ -111,17 +114,19 @@ class SCMService:
             logger.warning(f"URL validation failed for '{repo_url}': {validation['error']}")
             return {"success": False, "error": validation["error"]}
 
+        repo_url = validation["url"]
         logger.info(f"Cloning repository: {repo_url} (provider={validation.get('provider')})")
 
-        # Inject PAT for HTTPS URLs
-        clone_url = repo_url
-        if self._git_credential and repo_url.startswith('https://'):
-            clone_url = repo_url.replace('https://', f'https://{self._git_credential}@')
-            logger.info(f"Injected PAT into clone URL (token len={len(self._git_credential)})")
+        # GITHUB_TOKEN is only ever sent to github.com (exact hostname), as a
+        # header scoped to https://github.com/ — never in the URL or .git/config.
+        from app.utils.repo_validation import git_auth_env, is_token_host
+        git_env = git_auth_env(repo_url, self._git_credential)
+        if self._git_credential and is_token_host(repo_url):
+            logger.info("Using GITHUB_TOKEN for github.com clone")
         elif not self._git_credential:
             logger.warning("No GITHUB_TOKEN configured — clone will attempt without authentication")
-        elif not repo_url.startswith('https://'):
-            logger.info(f"Non-HTTPS URL detected ({repo_url[:20]}...), skipping PAT injection")
+        else:
+            logger.info(f"Host {validation.get('provider')!r} is not github.com — cloning without credentials")
 
         repo_name = self._extract_repo_name(repo_url)
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
@@ -130,7 +135,7 @@ class SCMService:
 
         try:
             logger.info(f"Executing: git clone --depth=1 {repo_url} -> {clone_dir}")
-            Repo.clone_from(clone_url, str(clone_dir), depth=1)
+            Repo.clone_from(repo_url, str(clone_dir), depth=1, env=git_env)
             logger.info(f"Clone successful: {clone_dir}")
         except GitCommandError as e:
             stderr = getattr(e, 'stderr', '') or ''

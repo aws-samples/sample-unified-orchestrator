@@ -235,22 +235,23 @@ class ATXService:
             logger.error(f"Rejected repo URL {repo_url!r}: {e}")
             return {'success': False, 'error': f'Invalid repo URL/branch: {e}'}
 
-        clone_url = clean_url
-        if token and clean_url.startswith('https://'):
-            clone_url = clean_url.replace('https://', f'https://{token}@')
+        # GITHUB_TOKEN is only ever sent to github.com (exact hostname), as a
+        # header scoped to https://github.com/ — never in the URL or .git/config.
+        from app.utils.repo_validation import git_auth_env
+        git_env = git_auth_env(clean_url, token)
 
         cmd = ['git', 'clone', '--depth', '1']
         if branch:
             cmd.extend(['-b', branch])
         # '--' ends option parsing so URL/dest can never be read as flags.
-        cmd.extend(['--', clone_url, dest_dir])
+        cmd.extend(['--', clean_url, dest_dir])
 
         logger.info(f"Cloning {clean_url} (branch: {branch or 'default'}) to {dest_dir}")
         try:
             # Remove existing directory to avoid "already exists" errors on retry
             if os.path.exists(dest_dir):
                 shutil.rmtree(dest_dir)
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=300, env=git_env)
             if result.returncode != 0:
                 logger.error(f"Clone failed: {result.stderr.strip()}")
                 return {'success': False, 'error': result.stderr.strip()}

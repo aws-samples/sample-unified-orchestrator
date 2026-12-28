@@ -91,16 +91,17 @@ def run_transform_pipeline(task_id: str):
     # Full clone (not shallow) so we can push later
     import subprocess
     token = Config.GITHUB_TOKEN or ''
-    clone_url = clean_repo_url
-    if token and clean_repo_url.startswith('https://'):
-        clone_url = clean_repo_url.replace('https://', f'https://{token}@')
+    # GITHUB_TOKEN is only ever sent to github.com (exact hostname), as a
+    # header scoped to https://github.com/ — never in the URL or .git/config.
+    from app.utils.repo_validation import git_auth_env
+    git_env = git_auth_env(clean_repo_url, token)
     try:
         clone_cmd = ['git', 'clone']
         if safe_branch:
             clone_cmd.extend(['-b', safe_branch])
         # '--' ends option parsing so URL/dest can never be read as flags.
-        clone_cmd.extend(['--', clone_url, repo_dir])
-        result = subprocess.run(clone_cmd, capture_output=True, text=True, timeout=300)
+        clone_cmd.extend(['--', clean_repo_url, repo_dir])
+        result = subprocess.run(clone_cmd, capture_output=True, text=True, timeout=300, env=git_env)
         if result.returncode != 0:
             error = result.stderr.strip()
             logger.error(f"Clone failed: {error}")
@@ -403,7 +404,7 @@ def run_transform_pipeline(task_id: str):
             # Push
             push_result = subprocess.run(
                 ['git', 'push', 'origin', branch],
-                capture_output=True, text=True, cwd=repo_dir, timeout=120
+                capture_output=True, text=True, cwd=repo_dir, timeout=120, env=git_env
             )
             token_mask = Config.GITHUB_TOKEN or 'x'
             masked_stdout = push_result.stdout.replace(token_mask, '***') if push_result.stdout else ''

@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, 
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from app.utils.auth import User, get_current_user, get_accessible_app_ids
+from app.utils.auth import User, get_current_user, get_accessible_app_ids, require_privileged
 from app.config import Config
 from app.services.atx_service import ATXService
 from app.services.atx_assessment_service import ATXAssessmentService
@@ -69,7 +69,7 @@ def _run_local_worker(task_id: str, app_id: str, repo_url: str, run_id: str, sel
 
 # --- POST /run ---
 @router.post("/run")
-async def run_code_analysis(request: RunAnalysisRequest, user: User = Depends(get_current_user)):
+async def run_code_analysis(request: RunAnalysisRequest, user: User = Depends(require_privileged)):
     """Submit ATX code analysis. Uses ECS Fargate (production) or local threads (dev)."""
     svc = ATXService()
     table = _get_tasks_table()
@@ -153,7 +153,7 @@ def _run_local_combined(task_id: str, app_id: str, repo_urls: list, run_id: str,
 
 
 @router.post("/run-combined")
-async def run_combined_analysis(request: RunAnalysisRequest, user: User = Depends(get_current_user)):
+async def run_combined_analysis(request: RunAnalysisRequest, user: User = Depends(require_privileged)):
     """Submit combined phased ATX analysis: dependency discovery → ordered per-repo analysis with context chaining."""
     svc = ATXService()
     table = _get_tasks_table()
@@ -561,7 +561,7 @@ async def get_atx_config(user: User = Depends(get_current_user)):
 
 # --- POST /retry --- (resume failed ATX run using conversation_id)
 @router.post("/retry/{task_id}")
-async def retry_analysis(task_id: str, user: User = Depends(get_current_user)):
+async def retry_analysis(task_id: str, user: User = Depends(require_privileged)):
     """Retry failed repos by launching new ECS Fargate tasks."""
     table = _get_tasks_table()
     resp = table.get_item(Key={'task_id': task_id})
@@ -623,7 +623,7 @@ async def retry_analysis(task_id: str, user: User = Depends(get_current_user)):
 async def extract_assessment(
     app_id: str,
     run_id: Optional[str] = Query(None, description='Specific run_id. If omitted, uses latest run from S3.'),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_privileged),
 ):
     """
     Manually trigger AI assessment extraction (Step 2) for an app that already has
@@ -748,7 +748,7 @@ def _run_transform_local(task_id: str):
 @router.post("/transform")
 async def submit_transformation(
     payload: str = Form(...),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_privileged),
 ):
     """Submit ATX transformation pipeline. Context files uploaded separately."""
     try:
@@ -867,7 +867,7 @@ async def upload_transform_context(
     task_id: str = Form(...),
     step_index: int = Form(...),
     file: UploadFile = File(...),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_privileged),
 ):
     """Upload a context file for a specific transformation step."""
     table = _get_tasks_table()
@@ -952,7 +952,7 @@ async def get_transform_definitions(user: User = Depends(get_current_user)):
 
 
 @router.post("/transform/extract/{task_id}")
-async def extract_transformation(task_id: str, user: User = Depends(get_current_user)):
+async def extract_transformation(task_id: str, user: User = Depends(require_privileged)):
     """Manually trigger Tool 4 extraction for a transformation task."""
     table = _get_tasks_table()
     resp = table.get_item(Key={'task_id': task_id})

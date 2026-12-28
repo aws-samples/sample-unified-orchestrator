@@ -4,7 +4,7 @@ from typing import Optional, List, Dict, Any
 import logging
 import httpx
 
-from app.utils.auth import User, get_current_user
+from app.utils.auth import User, get_current_user, require_privileged
 from app.dependencies.pam import get_pam_service
 from app.models.pam_models import (
     ApplicationFilters,
@@ -160,7 +160,7 @@ async def get_complexity_score(
     summary="Sync applications",
 )
 async def sync_applications(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_privileged),
     pam_service: PAMService = Depends(get_pam_service),
 ) -> SyncResponse:
     """Trigger application sync (privileged operation)."""

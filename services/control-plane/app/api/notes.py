@@ -15,7 +15,7 @@ from app.models.notes_models import (
 )
 from app.services.notes_service import NotesService
 from app.config import get_settings
-from app.utils.auth import User, get_current_user, get_accessible_app_ids
+from app.utils.auth import User, get_current_user, get_accessible_app_ids, require_privileged
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ async def upload_note(
     application_id: Optional[str] = Form(default=None),
     os_type: Optional[str] = Form(default=None),
     service: NotesService = Depends(get_notes_service),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_privileged),
 ) -> NoteUploadResponse:
     """Upload a note file to S3."""
     try:
@@ -128,7 +128,7 @@ async def download_note(
 async def delete_note(
     file_key: str,
     service: NotesService = Depends(get_notes_service),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_privileged),
 ) -> DeleteResponse:
     """Delete a note from S3 (privileged operation)."""
     try:

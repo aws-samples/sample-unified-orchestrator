@@ -7,7 +7,7 @@ import botocore.exceptions
 from app.models.requests import RiskAssessmentRequest, ParallelAssessmentRequest
 from app.services.risk_service import RiskService
 from app.dependencies import get_risk_service
-from app.utils.auth import User, get_current_user, get_accessible_app_ids
+from app.utils.auth import User, get_current_user, get_accessible_app_ids, require_privileged
 from app.utils.error_response import error_response
 
 logger = logging.getLogger(__name__)
@@ -23,7 +23,7 @@ _GENERIC_ERROR = 'Internal server error'
 @router.post("/assess")
 async def assess_risk(
     request: RiskAssessmentRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_privileged),
     risk_service: RiskService = Depends(get_risk_service)
 ):
     """Start risk assessment for application, pod, or wave."""
@@ -104,7 +104,7 @@ async def assess_risk(
 @router.post("/assess/parallel")
 async def assess_risk_parallel(
     request: ParallelAssessmentRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_privileged),
     risk_service: RiskService = Depends(get_risk_service)
 ):
     """Assess multiple applications in parallel."""
